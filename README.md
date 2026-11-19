@@ -16,7 +16,7 @@ A simple UI framework for Rust built on SDL3.
 
 ```toml
 [dependencies]
-prismae = "0.3.2"
+prismae = "0.3.4"
 ```
 
 ## Example
