@@ -4,7 +4,8 @@ use crate::{
         component::{NodeQueue, StyleVisualState},
     },
     util::{
-        Background, Border, DisplayLayout, DisplayPosition, Margin, Padding, Size, Text, Transform,
+        Background, Border, BoxSizing, StyleDisplay, DisplayPosition, Margin, Padding, Size, Text,
+        Transform,
     },
 };
 
@@ -33,7 +34,7 @@ impl<'a> StyleView<'a> {
     /// # Behavior
     ///
     /// This operation is deferred.
-    pub fn display(&mut self, display: DisplayLayout) -> &mut Self {
+    pub fn display(&mut self, display: StyleDisplay) -> &mut Self {
         self.push_action(StyleAction::Display {
             origin: self.origin,
             display,
@@ -41,7 +42,7 @@ impl<'a> StyleView<'a> {
         self
     }
 
-    pub fn size(&mut self, size: Size) -> &mut Self {
+    pub fn size(&mut self, size: Option<Size>) -> &mut Self {
         self.push_action(StyleAction::Size {
             origin: self.origin,
             size,
@@ -155,6 +156,14 @@ impl<'a> StyleView<'a> {
     /// This operation is deferred.
     pub fn wait(&mut self, ms: u64) -> &mut Self {
         self.push_action(StyleAction::Wait { ms });
+        self
+    }
+
+    pub fn box_sizing(&mut self, sizing: BoxSizing) -> &mut Self {
+        self.push_action(StyleAction::BoxSizing {
+            origin: self.origin,
+            sizing,
+        });
         self
     }
 }

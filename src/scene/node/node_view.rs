@@ -6,12 +6,8 @@ use crate::{
         component::{NodeQueue, NodeVisual, StyleVisualState},
         style_view::StyleView,
     },
-    scene::{
-        NodeID,
-        node::component::NodeState,
-        storage::{NodeStorage, StorageHandler},
-    },
-    util::Position,
+    scene::{NodeID, node::component::NodeState, storage::StorageHandler},
+    util::{Position, Size},
 };
 use std::{
     any::Any,
@@ -21,17 +17,14 @@ use std::{
 /// Provides mutable access to a node.
 ///
 /// All modifications to a node must be performed through this type.
-pub struct Node<'a> {
+pub struct NodeView<'a> {
     id: NodeID,
     storage: StorageHandler<'a>,
 }
-impl<'a> Node<'a> {
-    pub(crate) fn new(id: NodeID, nodes: &'a mut NodeStorage) -> Result<Self, PrismaError> {
-        if nodes.contains(id) {
-            Ok(Self {
-                id,
-                storage: nodes.storage(),
-            })
+impl<'a> NodeView<'a> {
+    pub(crate) fn new(id: NodeID, storage: StorageHandler<'a>) -> Result<Self, PrismaError> {
+        if storage.contains(id) {
+            Ok(Self { id, storage })
         } else {
             Err(PrismaError::NodeNotFound(id))
         }
@@ -39,7 +32,7 @@ impl<'a> Node<'a> {
     // getters
 
     /// Returns the node's unique identifier.
-    pub fn get_id(&self) -> NodeID {
+    pub fn id(&self) -> NodeID {
         self.id
     }
 
@@ -145,7 +138,9 @@ impl<'a> Node<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`PrismaError::NodeNotFound`] if the child node does not exist.
+    /// Returns [`PrismaError::NodeNotFound`] if the child node does not exist
+    /// or [`PrismaError::InvalidTree`] if the child node equals `self` or if
+    /// `self.get_parent()` equals child.
     pub fn add_child(&mut self, child: NodeID) -> Result<&mut Self, PrismaError> {
         if !self.storage.contains(child) {
             return Err(PrismaError::NodeNotFound(child));
@@ -214,6 +209,10 @@ impl<'a> Node<'a> {
         } else {
             Ok(Position { x, y })
         }
+    }
+
+    pub fn get_root_parent(&self) -> NodeID {
+        self.storage.tree.get_root_parent(self.id)
     }
 
     /// Sets the actions applied while the node is active.
@@ -293,13 +292,13 @@ impl<'a> Node<'a> {
     }
 }
 
-impl<'a> Display for Node<'a> {
+impl<'a> Display for NodeView<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Node view for node {}", self.id)
     }
 }
 
-impl<'a> Debug for Node<'a> {
+impl<'a> Debug for NodeView<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Node view for node {}", self.id)
     }

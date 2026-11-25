@@ -224,23 +224,16 @@ impl EventManager {
     fn hit_test(&self, x: i32, y: i32, context: &mut EventContext) -> Vec<NodeID> {
         let mut result: Vec<NodeID> = Vec::new();
         let mut max_layer: usize = 0;
+        let mut storage = context.storage();
+        for id in storage.get_nodes() {
+            let bouding_box = storage.get_node_bounding_box(id);
 
-        for id in context.storage().get_nodes() {
-            let mut node = context
-                .get_node(id)
-                .expect("Invariant violated: node tree contains an invalid ID.");
-            let Size { width, height } = node.get_visual().get_bounding_box();
-            let Position {
-                x: node_x,
-                y: node_y,
-            } = node.get_scene_position();
+            let inside = x >= bouding_box.x
+                && y >= bouding_box.y
+                && x <= (bouding_box.x + bouding_box.width as i32)
+                && y <= (bouding_box.y + bouding_box.height as i32);
 
-            let inside = x >= node_x
-                && y >= node_y
-                && x <= (node_x + width as i32)
-                && y <= (node_y + height as i32);
-
-            let node_layer = node.get_visual().get_transform().get_layer();
+            let node_layer = storage.visual.get_unchecked(id).get_transform().get_layer();
             if max_layer < node_layer {
                 max_layer = node_layer;
             }
@@ -249,16 +242,24 @@ impl EventManager {
                 result.push(id);
             }
         }
-        result.sort_by(|node_id_1, node_id_2| {
+
+        let flow = context.storage().create_flow();
+
+        result.sort_by(|id_1, id_2| {
             let StorageHandler { visual, .. } = context.storage();
 
-            let node_layer_1 = visual.get_unchecked(*node_id_1).get_transform().get_layer();
-            let node_layer_2 = visual.get_unchecked(*node_id_2).get_transform().get_layer();
+            let layer_1 = visual.get_unchecked(*id_1).get_transform().get_layer();
+            let layer_2 = visual.get_unchecked(*id_2).get_transform().get_layer();
 
-            let ordering = node_layer_1.cmp(&node_layer_2);
+            let ordering = layer_1.cmp(&layer_2);
 
             if ordering == std::cmp::Ordering::Equal {
-                node_id_1.cmp(node_id_2)
+                let first_id = flow.iter().find(|&id| id == id_1 || id == id_2).unwrap();
+                if first_id == id_1 {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                }
             } else {
                 ordering
             }

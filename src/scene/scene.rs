@@ -1,38 +1,26 @@
-use crate::error::PrismaError;
-use crate::event::EventCallback;
-use crate::event::EventCallbackID;
-use crate::event::EventContext;
-use crate::event::EventData;
-use crate::event::EventManager;
-use crate::node::Action;
-use crate::node::EventListenerAction;
-use crate::node::NodeTreeAction;
-use crate::node::StyleAction;
-use crate::node::component::StyleTextureType;
-use crate::render::Renderer;
-use crate::resources::ResourceID;
-use crate::resources::TextureID;
-use crate::resources::manager::ResourceManager;
-use crate::scene::Node;
-use crate::scene::NodeID;
-use crate::scene::handler::CloseHandler;
-use crate::scene::handler::PendingNodesHandler;
-use crate::scene::storage::{NodeStorage, StorageHandler};
-use crate::util::Background;
-use crate::util::Color;
-use crate::util::Size;
-use crate::util::Text;
+use crate::{
+    error::PrismaError,
+    event::{EventCallback, EventCallbackID, EventContext, EventData, EventManager},
+    node::{Action, EventListenerAction, NodeTreeAction, StyleAction, component::StyleTextureType},
+    render::Renderer,
+    resources::{ResourceID, TextureID, manager::ResourceManager},
+    scene::{
+        Document, NodeID, NodeView, Viewport,
+        handler::{CloseHandler, PendingNodesHandler},
+        storage::{NodeStorage, StorageHandler},
+    },
+    util::{Background, PrismaBox, Size, Text},
+};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// Represents a UI scene displayed inside an window.
 ///
 /// A scene owns all nodes and processes events within its window.
 pub struct Scene {
-    pub color: Color,
-
     nodes: NodeStorage,
-
-    size: Size,
+    pub document: Document,
+    pub viewport: Viewport,
 
     event_manager: EventManager,
 
@@ -42,12 +30,10 @@ pub struct Scene {
 impl Scene {
     pub fn new() -> Self {
         Self {
-            color: Color::rgb(255, 255, 255),
-            size: Size {
-                width: 0,
-                height: 0,
-            },
             nodes: NodeStorage::new(),
+            document: Document::new(),
+            viewport: Viewport::new(),
+
             event_manager: EventManager::new(),
             pending_nodes_handler: PendingNodesHandler::new(),
             close_handler: CloseHandler::new(),
@@ -61,9 +47,9 @@ impl Scene {
     /// Creates a new node and returns a mutable [`NodeView`] to it.
     ///
     /// The returned view can be used to configure the node before or after Prisma is running.
-    pub fn new_node(&mut self) -> Node<'_> {
+    pub fn create_node(&mut self) -> NodeView<'_> {
         let new_node = self.nodes.new_node();
-        self.pending_nodes_handler.push_created(new_node.get_id());
+        self.pending_nodes_handler.push_created(new_node.id());
         new_node
     }
 
@@ -87,13 +73,40 @@ impl Scene {
     /// # Errors
     ///
     /// Returns [`PrismaError::NodeNotFound`] if there is no node for the given [`NodeID`].
-    pub fn get_node(&mut self, id: NodeID) -> Result<Node<'_>, PrismaError> {
+    pub fn get_node(&mut self, id: NodeID) -> Result<NodeView<'_>, PrismaError> {
         self.nodes.get_node(id)
     }
 
     /// Returns `true` if window is about to close.
     pub fn is_quitting(&self) -> bool {
         self.close_handler.is_quitting()
+    }
+
+    pub(crate) fn build_render_queue(&mut self) -> BTreeMap<usize, Vec<NodeID>> {
+        let mut render_queue: BTreeMap<usize, Vec<NodeID>> = BTreeMap::new();
+        let storage = self.nodes.storage();
+
+        for id in storage.create_flow() {
+            let node_tree = storage.tree.get_unchecked(id);
+            let node_visual = storage.visual.get_unchecked(id);
+            let current_layer = node_visual.get_transform().get_layer();
+            let layer = if current_layer == 0 {
+                if let Some(parent) = node_tree.get_parent() {
+                    storage
+                        .visual
+                        .get_unchecked(parent)
+                        .get_transform()
+                        .get_layer()
+                } else {
+                    0
+                }
+            } else {
+                current_layer
+            };
+
+            render_queue.entry(layer).or_default().push(id);
+        }
+        render_queue
     }
 
     fn process_node_textures(
@@ -221,7 +234,7 @@ impl Scene {
         resources: &mut ResourceManager,
         renderer: &Renderer,
     ) -> Result<(), PrismaError> {
-        self.size = renderer.get_viewport_size();
+        self.viewport.size = renderer.get_viewport_size();
 
         for id in self.get_all_nodes() {
             self.process_node_tree_actions(id);
@@ -274,7 +287,8 @@ impl Scene {
         let node_visual = visual.get_unchecked_mut(id);
         let node_queue = queue.get_unchecked_mut(id);
 
-        node_visual.viewport = self.size;
+        node_visual.viewport_size = self.viewport.size;
+        node_visual.document_size = self.document.size;
 
         let is_hovered = self.event_manager.is_node_hovered(id);
         let is_active = self.event_manager.is_node_active(id);
@@ -363,12 +377,10 @@ impl Scene {
                 StyleAction::Size { origin, size } => {
                     node_visual.set_size(size, origin);
                 }
+                StyleAction::BoxSizing { origin, sizing } => {
+                    node_visual.set_box_sizing(sizing, origin);
+                }
             }
-
-            /*
-            self.texture_handler
-                .eval_texture(id, StyleTextureType::Background);
-             */
         }
 
         if is_active {
@@ -401,12 +413,8 @@ impl Scene {
         let mut storage = self.storage();
         let node_queue = storage.queue.get_unchecked_mut(id);
         let mut tree = storage.tree;
-        while let Some(Action::Tree {
-            action: tree_action,
-            ..
-        }) = node_queue.pop_front_action::<NodeTreeAction>()
-        {
-            match tree_action {
+        while let Some(Action::Tree { action }) = node_queue.pop_front_action::<NodeTreeAction>() {
+            match action {
                 NodeTreeAction::AddChild { child } => {
                     tree.get_unchecked_mut(id).add_child(child);
                     tree.get_unchecked_mut(child).set_parent(Some(id));
@@ -419,6 +427,7 @@ impl Scene {
         }
     }
 }
+
 impl Default for Scene {
     fn default() -> Self {
         Self::new()

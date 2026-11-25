@@ -6,7 +6,7 @@ use crate::{
     scene::{
         NodeID,
         node::{
-            Node,
+            NodeView,
             component::{NodeState, NodeTree},
         },
         storage::{
@@ -16,7 +16,7 @@ use crate::{
             },
         },
     },
-    util::DisplayLayout,
+    util::StyleDisplay,
 };
 
 pub struct NodeStorage {
@@ -37,7 +37,7 @@ impl NodeStorage {
         }
     }
 
-    pub fn new_node(&mut self) -> Node<'_> {
+    pub fn new_node(&mut self) -> NodeView<'_> {
         let id = NodeID::next();
         self.storage().insert_context(id);
 
@@ -58,25 +58,29 @@ impl NodeStorage {
         }
     }
 
-    pub fn get_node(&mut self, id: NodeID) -> Result<Node<'_>, PrismaError> {
-        Node::new(id, self)
+    pub fn get_node(&mut self, id: NodeID) -> Result<NodeView<'_>, PrismaError> {
+        NodeView::new(id, self.storage())
     }
 
     pub fn get_nodes(&self) -> Vec<NodeID> {
-        self.tree
+        let mut nodes: Vec<NodeID> = self
+            .tree
             .keys()
             .filter_map(|id| {
                 self.visual
                     .get(id)
-                    .and_then(|node_visual| Some(node_visual.get_display()))
-                    .filter(|display| display != &DisplayLayout::None)
-                    .and_then(|_| Some(*id))
+                    .filter(|node_visual| node_visual.get_display() != StyleDisplay::None)
+                    .map(|_| *id)
             })
-            .collect()
+            .collect();
+        nodes.sort();
+        nodes
     }
 
     pub fn get_all_nodes(&self) -> Vec<NodeID> {
-        self.tree.keys().cloned().collect()
+        let mut nodes: Vec<NodeID> = self.tree.keys().map(|id| *id).collect();
+        nodes.sort();
+        nodes
     }
 
     pub fn destroy_node(&mut self, id: NodeID) -> Result<(), PrismaError> {

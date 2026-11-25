@@ -21,7 +21,7 @@ macro_rules! style_category {
             }
 
             impl $category {
-                pub fn default() -> Self {
+                pub(crate) fn default() -> Self {
                     Self {
                         $(
                             $field: Some($default),
@@ -29,7 +29,7 @@ macro_rules! style_category {
                     }
                 }
 
-                pub fn empty() -> Self {
+                pub(crate) fn empty() -> Self {
                     Self {
                         $(
                             $field: None,
@@ -37,7 +37,7 @@ macro_rules! style_category {
                     }
                 }
 
-                pub fn merge(&mut self, layer: &Self) {
+                pub(crate) fn merge(&mut self, layer: &Self) {
                     $(
                         if let Some(value) = &layer.$field {
                             self.$field = Some(value.clone());

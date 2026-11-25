@@ -4,7 +4,7 @@ use prismae::{Scene, error::PrismaError};
 #[test]
 fn scene_contains() {
     let mut scene = Scene::new();
-    let id = scene.new_node().get_id();
+    let id = scene.create_node().id();
 
     assert!(scene.contains(id));
     assert_eq!(scene.contains(NodeID::id(123)), false);
@@ -13,7 +13,7 @@ fn scene_contains() {
 #[test]
 fn get_node() {
     let mut scene = Scene::new();
-    let id = scene.new_node().get_id();
+    let id = scene.create_node().id();
 
     assert!(scene.get_node(id).is_ok());
 
@@ -27,7 +27,7 @@ fn get_node() {
 fn store_and_recover_state() {
     let mut scene = Scene::new();
 
-    let mut node = scene.new_node();
+    let mut node = scene.create_node();
 
     node.set_state::<i32>(1);
 

@@ -6,7 +6,8 @@ use crate::{
         macros::{define_action_family, define_node_actions},
     },
     util::{
-        Background, Border, DisplayLayout, DisplayPosition, Margin, Padding, Size, Text, Transform,
+        Background, Border, BoxSizing, StyleDisplay, DisplayPosition, Margin, Padding, Size, Text,
+        Transform,
     },
 };
 
@@ -52,11 +53,15 @@ define_node_actions!(
         }
         Display {
             origin: StyleVisualState,
-            display: DisplayLayout,
+            display: StyleDisplay,
         }
         Size {
             origin: StyleVisualState,
-            size: Size,
+            size: Option<Size>,
+        }
+        BoxSizing {
+            origin: StyleVisualState,
+            sizing: BoxSizing,
         }
     },
     EventListener as EventListenerAction {

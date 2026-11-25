@@ -7,18 +7,24 @@ use crate::{
     },
 };
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum FontStyle {
     Bold,
     Italic,
     Normal,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum TextAlign {
     Start,
     Center,
     End,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum BoxSizing {
+    ContentBox,
+    BorderBox,
 }
 
 pub trait StyleCategory {}

@@ -6,7 +6,7 @@ use std::{
 use crate::{
     resources::{ResourceID, TextureID},
     util::{
-        Background, Border, DisplayLayout, DisplayPosition, Margin, Padding, Size,
+        Background, Border, BoxSizing, DisplayPosition, Margin, Padding, Size, StyleDisplay,
         StyleTextureCategory, Text, Transform,
     },
 };
@@ -74,8 +74,9 @@ impl Default for TextureCache {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ResolvedVisualState {
-    pub display: DisplayLayout,
+    pub display: StyleDisplay,
     pub position: DisplayPosition,
+    pub box_sizing: BoxSizing,
 
     pub transform: Transform,
     pub background: Background,
@@ -84,7 +85,7 @@ pub struct ResolvedVisualState {
     pub margin: Margin,
     pub text: Text,
 
-    pub size: Size,
+    pub size: Option<Size>,
     pub inline_size: Size,
     pub timer: Option<Duration>,
     pub timer_start: Option<Instant>,
@@ -93,18 +94,17 @@ pub struct ResolvedVisualState {
 impl Default for ResolvedVisualState {
     fn default() -> Self {
         Self {
-            display: DisplayLayout::Inline,
+            display: StyleDisplay::Block,
             position: DisplayPosition::Static,
+            box_sizing: BoxSizing::ContentBox,
+
             transform: Transform::default(),
             background: Background::default(),
             border: Border::default(),
             padding: Padding::default(),
             margin: Margin::default(),
             text: Text::default(),
-            size: Size {
-                width: 100,
-                height: 100,
-            },
+            size: None,
             inline_size: Size {
                 width: 0,
                 height: 0,
@@ -119,6 +119,7 @@ impl ResolvedVisualState {
     fn merge(mut self, layer: &UnresolvedVisualState) -> Self {
         let UnresolvedVisualState {
             display,
+            box_sizing,
             position,
             transform,
             background,
@@ -132,6 +133,9 @@ impl ResolvedVisualState {
             timer_start,
         } = layer;
 
+        if let Some(v) = box_sizing {
+            self.box_sizing = *v;
+        }
         if let Some(v) = display {
             self.display = *v;
         }
@@ -177,7 +181,8 @@ impl ResolvedVisualState {
 
 #[derive(Clone)]
 struct UnresolvedVisualState {
-    display: Option<DisplayLayout>,
+    display: Option<StyleDisplay>,
+    box_sizing: Option<BoxSizing>,
     position: Option<DisplayPosition>,
 
     background: Background,
@@ -187,7 +192,7 @@ struct UnresolvedVisualState {
     text: Text,
     transform: Transform,
 
-    size: Option<Size>,
+    size: Option<Option<Size>>,
     inline_size: Option<Size>,
     timer: Option<Duration>,
     timer_start: Option<Instant>,
@@ -198,6 +203,7 @@ impl UnresolvedVisualState {
         Self {
             display: None,
             position: None,
+            box_sizing: None,
 
             transform: Transform::empty(),
             background: Background::empty(),
@@ -229,7 +235,8 @@ pub struct NodeVisual {
     current: StyleVisualState,
 
     pub(crate) texture_cache: HashMap<StyleVisualState, TextureCache>,
-    pub(crate) viewport: Size,
+    pub(crate) viewport_size: Size,
+    pub(crate) document_size: Size,
 }
 
 impl NodeVisual {
@@ -240,7 +247,11 @@ impl NodeVisual {
             active: UnresolvedVisualState::empty(),
             current: StyleVisualState::Normal,
             texture_cache: HashMap::new(),
-            viewport: Size {
+            viewport_size: Size {
+                width: 0,
+                height: 0,
+            },
+            document_size: Size {
                 width: 0,
                 height: 0,
             },
@@ -259,7 +270,7 @@ impl NodeVisual {
         ResolvedVisualState::active(&self.normal, &self.hover, &self.active)
     }
 
-    pub fn current_resolved_visual_state(&self) -> ResolvedVisualState {
+    pub fn current_resolved_self_state(&self) -> ResolvedVisualState {
         match self.current {
             StyleVisualState::Normal => self.normal(),
             StyleVisualState::Hover => self.hover(),
@@ -267,7 +278,7 @@ impl NodeVisual {
         }
     }
 
-    fn current_unresolved_visual_state(&mut self) -> &mut UnresolvedVisualState {
+    fn current_unresolved_self_state(&mut self) -> &mut UnresolvedVisualState {
         match self.current {
             StyleVisualState::Normal => &mut self.normal,
             StyleVisualState::Hover => &mut self.hover,
@@ -275,7 +286,7 @@ impl NodeVisual {
         }
     }
 
-    fn modify_unresolved_visual_state<T>(&mut self, origin: StyleVisualState, mut callback: T)
+    fn modify_unresolved_self_state<T>(&mut self, origin: StyleVisualState, mut callback: T)
     where
         T: FnMut(&mut UnresolvedVisualState),
     {
@@ -332,220 +343,258 @@ impl NodeVisual {
         self.current
     }
 
-    pub fn get_display(&self) -> DisplayLayout {
-        self.current_resolved_visual_state().display
+    pub fn get_display(&self) -> StyleDisplay {
+        self.current_resolved_self_state().display
     }
 
     pub fn get_position(&self) -> DisplayPosition {
-        self.current_resolved_visual_state().position
+        self.current_resolved_self_state().position
     }
 
     pub fn get_transform(&self) -> Transform {
-        self.current_resolved_visual_state().transform
+        self.current_resolved_self_state().transform
     }
 
     pub fn get_background(&self) -> Background {
-        self.current_resolved_visual_state().background
+        self.current_resolved_self_state().background
     }
 
     pub fn get_padding(&self) -> Padding {
-        self.current_resolved_visual_state().padding
+        self.current_resolved_self_state().padding
     }
 
     pub fn get_border(&self) -> Border {
-        self.current_resolved_visual_state().border
+        self.current_resolved_self_state().border
     }
 
     pub fn get_margin(&self) -> Margin {
-        self.current_resolved_visual_state().margin
+        self.current_resolved_self_state().margin
     }
 
     pub fn get_text(&self) -> Text {
-        self.current_resolved_visual_state().text
-    }
-
-    pub fn get_size(&self) -> Size {
-        self.current_resolved_visual_state().size
+        self.current_resolved_self_state().text
     }
 
     pub fn get_inline_size(&self) -> Size {
-        self.current_resolved_visual_state().inline_size
+        self.current_resolved_self_state().inline_size
     }
 
     pub fn get_current_timer(&self) -> Option<Duration> {
-        self.current_resolved_visual_state().timer
+        self.current_resolved_self_state().timer
     }
 
     pub fn get_current_timer_start(&self) -> Option<Instant> {
-        self.current_resolved_visual_state().timer_start
+        self.current_resolved_self_state().timer_start
     }
 
-    pub fn get_content_box(&self) -> Size {
-        let content_box = self.get_size();
-        let Size {
-            width: inline_width,
-            height: inline_height,
-        } = self.get_inline_size();
-        let scale_x = self.get_transform().get_scale_x();
-        let scale_y = self.get_transform().get_scale_y();
+    pub fn get_box_sizing(&self) -> BoxSizing {
+        self.current_resolved_self_state().box_sizing
+    }
 
-        match self.get_display() {
-            DisplayLayout::Block => Size {
-                width: self.viewport.width,
-                height: inline_height,
-            },
-            DisplayLayout::Inline => Size {
-                width: inline_width,
-                height: inline_height,
+    pub fn get_size(&self) -> Option<Size> {
+        self.current_resolved_self_state().size
+    }
+
+    pub(crate) fn get_content_size(&self, parent_content_size: Option<Size>) -> Size {
+        let box_sizing = self.get_box_sizing();
+        let transform = self.get_transform();
+        let scale_x = transform.get_scale_x().abs();
+        let scale_y = transform.get_scale_y().abs();
+
+        let size = self.current_resolved_self_state().size;
+        let inline_size = self.get_inline_size();
+        let padding = self.get_padding();
+        let border = self.get_border();
+
+        let padding_w = padding.get_left() + padding.get_right();
+        let padding_h = padding.get_top() + padding.get_bottom();
+
+        let border_w = border.get_left() + border.get_right();
+        let border_h = border.get_top() + border.get_bottom();
+
+        let content_size = match self.get_display() {
+            StyleDisplay::Block => {
+                let parent_size = parent_content_size.unwrap_or(self.document_size);
+                let size = size.unwrap_or(Size {
+                    width: parent_size.width,
+                    height: inline_size.height,
+                });
+                match box_sizing {
+                    BoxSizing::ContentBox => Size {
+                        width: size.width,
+                        height: size.height,
+                    },
+                    BoxSizing::BorderBox => Size {
+                        width: if border_w + padding_w > parent_size.width {
+                            0
+                        } else {
+                            parent_size.width - padding_w - border_w
+                        },
+                        height: size.height,
+                    },
+                }
+            }
+
+            StyleDisplay::Inline => match box_sizing {
+                BoxSizing::ContentBox => inline_size,
+                BoxSizing::BorderBox => Size {
+                    width: if border_w + padding_w > inline_size.width {
+                        0
+                    } else {
+                        inline_size.width - padding_w - border_w
+                    },
+                    height: inline_size.height,
+                },
             },
 
-            DisplayLayout::InlineBlock => Size {
-                width: ((content_box.width as f32 * scale_x).round().abs() as u32)
-                    .max(inline_width),
+            StyleDisplay::InlineBlock => {
+                let size = self.get_size().unwrap_or(Size {
+                    width: inline_size.width,
+                    height: inline_size.height,
+                });
+                match box_sizing {
+                    BoxSizing::ContentBox => Size {
+                        width: size.width,
+                        height: size.height,
+                    },
+                    BoxSizing::BorderBox => Size {
+                        width: if border_w + padding_w > inline_size.width {
+                            0
+                        } else {
+                            inline_size.width - padding_w - border_w
+                        },
+                        height: if border_h + padding_h > inline_size.height {
+                            0
+                        } else {
+                            inline_size.height - padding_h - border_h
+                        },
+                    },
+                }
+            }
 
-                height: ((content_box.height as f32 * scale_y).round().abs() as u32)
-                    .max(inline_height),
-            },
-            DisplayLayout::None => Size {
+            StyleDisplay::None => Size {
                 width: 0,
                 height: 0,
             },
+        };
+        Size {
+            width: (content_size.width as f32 * scale_x).round().abs() as u32,
+            height: (content_size.height as f32 * scale_y).round().abs() as u32,
         }
     }
 
-    pub fn get_bounding_box(&self) -> Size {
-        let content_box = self.get_size();
-        let Size {
-            width: inline_width,
-            height: inline_height,
-        } = self.get_inline_size();
+    pub fn get_padding_size(&self, content_size: Size) -> Size {
         let scale_x = self.get_transform().get_scale_x();
         let scale_y = self.get_transform().get_scale_y();
 
         let padding = self.get_padding();
+        let padding_width = ((padding.get_left() + padding.get_right()) as f32 * scale_x) as u32;
+        let padding_height = ((padding.get_top() + padding.get_bottom()) as f32 * scale_y) as u32;
+
+        Size {
+            width: content_size.width + padding_width,
+            height: content_size.height + padding_height,
+        }
+    }
+
+    pub fn get_border_size(&self, padding_size: Size) -> Size {
+        let scale_x = self.get_transform().get_scale_x();
+        let scale_y = self.get_transform().get_scale_y();
+
         let border = self.get_border();
+        let border_width = ((border.get_left() + border.get_right()) as f32 * scale_x) as u32;
+        let border_height = ((border.get_top() + border.get_bottom()) as f32 * scale_y) as u32;
 
-        let padding_width = padding.get_left() + padding.get_right();
-        let padding_height = padding.get_top() + padding.get_bottom();
-
-        let border_width = border.get_left() + border.get_right();
-        let border_height = border.get_top() + border.get_bottom();
-
-        match self.get_display() {
-            DisplayLayout::Block => Size {
-                width: self.viewport.width,
-                height: inline_height + padding_width + border_width,
-            },
-            DisplayLayout::Inline => Size {
-                width: inline_width + padding_width,
-                height: inline_height + padding_height,
-            },
-
-            DisplayLayout::InlineBlock => Size {
-                width: ((content_box.width as f32 * scale_x).round().abs() as u32
-                    + padding_width
-                    + border_width)
-                    .max(inline_width),
-
-                height: ((content_box.height as f32 * scale_y).round().abs() as u32
-                    + padding_height
-                    + border_height)
-                    .max(inline_height),
-            },
-            DisplayLayout::None => Size {
-                width: 0,
-                height: 0,
-            },
+        Size {
+            width: padding_size.width + border_width,
+            height: padding_size.height + border_height,
         }
     }
 
-    pub fn get_margin_box(&self) -> Size {
-        let bounding_box = self.get_bounding_box();
+    pub fn get_margin_box(&self, border_size: Size) -> Size {
+        let scale_x = self.get_transform().get_scale_x();
+        let scale_y = self.get_transform().get_scale_y();
+
         let margin = self.get_margin();
+        let margin_width = ((margin.get_left() + margin.get_right()) as f32 * scale_x) as u32;
+        let margin_height = ((margin.get_top() + margin.get_bottom()) as f32 * scale_y) as u32;
 
-        let left = margin.get_left();
-        let top = margin.get_top();
-        let right = margin.get_right();
-        let bottom = margin.get_bottom();
-
-        if self.get_display() == DisplayLayout::Block {
-            Size {
-                width: bounding_box.width,
-                height: bounding_box.height + top + bottom,
-            }
-        } else {
-            Size {
-                width: bounding_box.width + left + right,
-                height: bounding_box.height + top + bottom,
-            }
+        Size {
+            width: border_size.width + margin_width,
+            height: border_size.height + margin_height,
         }
     }
-
     /* Setter */
 
-    pub fn set_display(&mut self, display: DisplayLayout, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+    pub fn set_display(&mut self, display: StyleDisplay, origin: StyleVisualState) {
+        self.modify_unresolved_self_state(origin, |state| {
             state.display = Some(display);
         });
     }
 
     pub fn set_position(&mut self, position: DisplayPosition, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.position = Some(position);
         });
     }
 
     pub fn set_transform(&mut self, transform: Transform, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.transform = transform.clone();
         });
     }
 
     pub fn set_background(&mut self, background: Background, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.background = background.clone();
         });
     }
 
     pub fn set_border(&mut self, border: Border, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.border = border.clone();
         });
     }
 
     pub fn set_padding(&mut self, padding: Padding, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.padding = padding.clone();
         });
     }
 
     pub fn set_margin(&mut self, margin: Margin, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.margin = margin.clone();
         });
     }
 
     pub fn set_text(&mut self, text: Text, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, move |state| {
+        self.modify_unresolved_self_state(origin, move |state| {
             state.text = text.clone();
         });
     }
 
-    pub fn set_size(&mut self, size: Size, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+    pub fn set_size(&mut self, size: Option<Size>, origin: StyleVisualState) {
+        self.modify_unresolved_self_state(origin, |state| {
             state.size = Some(size);
         });
     }
 
+    pub fn set_box_sizing(&mut self, sizing: BoxSizing, origin: StyleVisualState) {
+        self.modify_unresolved_self_state(origin, |state| {
+            state.box_sizing = Some(sizing);
+        });
+    }
+
     pub fn set_inline_size(&mut self, size: Size, origin: StyleVisualState) {
-        self.modify_unresolved_visual_state(origin, |state| {
+        self.modify_unresolved_self_state(origin, |state| {
             state.inline_size = Some(size);
         });
     }
 
     pub fn wait(&mut self, ms: u64) {
-        self.current_unresolved_visual_state().timer = Some(Duration::from_millis(ms));
-        self.current_unresolved_visual_state().timer_start = Some(Instant::now());
+        self.current_unresolved_self_state().timer = Some(Duration::from_millis(ms));
+        self.current_unresolved_self_state().timer_start = Some(Instant::now());
     }
 
     /* State Change */
@@ -563,8 +612,8 @@ impl NodeVisual {
     }
 
     pub(crate) fn clear_current_state_timer(&mut self) {
-        self.current_unresolved_visual_state().timer = None;
-        self.current_unresolved_visual_state().timer_start = None;
+        self.current_unresolved_self_state().timer = None;
+        self.current_unresolved_self_state().timer_start = None;
     }
 
     pub(crate) fn clear_normal_timer(&mut self) {

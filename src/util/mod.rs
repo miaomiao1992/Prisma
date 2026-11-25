@@ -1,3 +1,4 @@
+mod bounding_box;
 mod color;
 mod display_layout;
 mod display_position;
@@ -7,8 +8,9 @@ mod scale;
 mod size;
 mod style_category;
 
+pub use bounding_box::PrismaBox;
 pub use color::Color;
-pub use display_layout::DisplayLayout;
+pub use display_layout::StyleDisplay;
 pub use display_position::DisplayPosition;
 pub use position::Position;
 pub use scale::Scale;

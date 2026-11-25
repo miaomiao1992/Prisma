@@ -4,9 +4,10 @@ use prismae::WindowBuilder;
 use prismae::error::PrismaError;
 use prismae::event::WindowCloseRequest;
 use prismae::resources::Font;
+use prismae::util::BoxSizing;
 use prismae::util::Color;
-use prismae::util::DisplayLayout;
 use prismae::util::Size;
+use prismae::util::StyleDisplay;
 
 fn main() -> Result<(), PrismaError> {
     let mut prisma = Prisma::init()?;
@@ -16,36 +17,34 @@ fn main() -> Result<(), PrismaError> {
     let mut scene = Scene::new();
 
     scene
-        .new_node()
+        .create_node()
         .style(move |style| {
             style
+                .size(Some(Size {
+                    width: 200,
+                    height: 100,
+                }))
                 .background(|bg| {
                     bg.color(Color::LIME);
                 })
-                .border(|br| {
-                    br.radius(15);
+                .padding(|padding| {
+                    padding.bottom(10).top(10).left(10).right(10);
                 })
                 .text(move |txt| {
                     txt.content("hola".into())
                         .font_family(roboto_font)
                         .font_size(48);
-                });
+                })
+                .display(StyleDisplay::InlineBlock)
+                .box_sizing(BoxSizing::BorderBox);
         })
         .hover(|style| {
             style
-                .display(DisplayLayout::InlineBlock)
                 .background(|bg| {
                     bg.color(Color::GREEN);
                 })
-                .border(|br| {
-                    br.radius(100);
-                })
-                .size(Size {
-                    width: 150,
-                    height: 100,
-                })
                 .transform(|transform| {
-                    transform.scale_x(1.5).scale_y(1.25);
+                    transform.scale_x(1.5).scale_y(1.5);
                 });
         });
 

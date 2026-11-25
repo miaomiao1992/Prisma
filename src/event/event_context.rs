@@ -4,7 +4,7 @@ use crate::{
     app::{CloseRequest, error::PrismaError},
     event::{Event, EventCallback, EventCallbackID, EventData, EventType},
     scene::{
-        NodeID, Node,
+        NodeID, NodeView,
         storage::{NodeStorage, StorageHandler},
     },
 };
@@ -124,7 +124,7 @@ impl<'a> EventContext<'a> {
         }
     }
 
-    pub fn target(&mut self) -> Node<'_> {
+    pub fn target(&mut self) -> NodeView<'_> {
         self.get_node(
             self.target
                 .as_ref()
@@ -134,7 +134,7 @@ impl<'a> EventContext<'a> {
         .unwrap()
     }
 
-    pub fn current_target(&mut self) -> Node<'_> {
+    pub fn current_target(&mut self) -> NodeView<'_> {
         self.get_node(
             self.target
                 .as_ref()
@@ -176,9 +176,9 @@ impl<'a> EventContext<'a> {
         self.pending_destroyed_event_listeners.push(target);
     }
 
-    pub fn new_node(&mut self) -> Node<'_> {
+    pub fn new_node(&mut self) -> NodeView<'_> {
         let new_node = self.nodes.new_node();
-        self.pending_created_nodes.push(new_node.get_id());
+        self.pending_created_nodes.push(new_node.id());
         new_node
     }
 
@@ -220,8 +220,8 @@ impl<'a> EventContext<'a> {
         std::mem::take(&mut self.pending_destroyed_event_listeners)
     }
 
-    pub fn get_node(&mut self, id: NodeID) -> Result<Node<'_>, PrismaError> {
-        Node::new(id, self.nodes)
+    pub fn get_node(&mut self, id: NodeID) -> Result<NodeView<'_>, PrismaError> {
+        NodeView::new(id, self.storage())
     }
 
     pub(crate) fn take_created_nodes(&mut self) -> Vec<NodeID> {

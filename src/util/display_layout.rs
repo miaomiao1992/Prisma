@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DisplayLayout {
+pub enum StyleDisplay {
     Block,
     Inline,
     InlineBlock,

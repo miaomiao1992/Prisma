@@ -9,11 +9,11 @@ use crate::{
         manager::ResourceManager,
     },
     scene::{NodeID, Scene, storage::StorageHandler},
-    util::{Position, Size},
+    util::{Padding, Position, PrismaBox, Size, TextAlign},
 };
 use sdl3::{
     rect::Point,
-    render::Canvas,
+    render::{BlendMode, Canvas, FRect},
     sys::{
         rect::SDL_FRect,
         render::{SDL_CreateTextureFromSurface, SDL_RenderTexture},
@@ -41,64 +41,34 @@ impl Renderer {
         }
     }
 
-    pub fn render(&mut self, scene: &mut Scene, resources: &mut ResourceManager) {
-        let render_queue = self.build_render_queue(scene);
-        self.draw(render_queue, scene, resources);
-
-        self.canvas.present();
-    }
-
-    fn build_render_queue(&self, scene: &mut Scene) -> BTreeMap<usize, Vec<NodeID>> {
-        let mut render_queue: BTreeMap<usize, Vec<NodeID>> = BTreeMap::new();
-
-        for id in scene.get_nodes() {
-            let storage = scene.storage();
-            let tree = storage.tree.get_unchecked(id);
-
-            if tree.get_parent().is_none() {
-                let parent_layer = storage.visual.get_unchecked(id).get_transform().get_layer();
-                self.visit(id, scene, parent_layer, &mut render_queue);
-            }
-        }
-        render_queue
-    }
-
-    fn visit(
-        &self,
-        id: NodeID,
-        scene: &mut Scene,
-        parent_layer: usize,
-        render_queue: &mut BTreeMap<usize, Vec<NodeID>>,
-    ) {
-        let StorageHandler { tree, visual, .. } = scene.storage();
-        let current_layer = visual.get_unchecked(id).get_transform().get_layer();
-
-        let layer = if current_layer == 0 {
-            parent_layer
-        } else {
-            current_layer
-        };
-
-        render_queue.entry(layer).or_default().push(id);
-
-        for child in tree.get_unchecked(id).get_children() {
-            self.visit(child, scene, layer, render_queue);
-        }
-    }
-
-    fn draw(
+    pub fn render(
         &mut self,
-        render_queue: BTreeMap<usize, Vec<NodeID>>,
         scene: &mut Scene,
         resources: &mut ResourceManager,
-    ) {
-        self.canvas.set_draw_color(scene.color.into_sdl_color());
-        self.canvas.clear();
+    ) -> Result<(), PrismaError> {
+        let render_queue = scene.build_render_queue();
+        let document_rect = FRect {
+            x: 0.0,
+            y: 0.0,
+            w: scene.document.size.width as f32,
+            h: scene.document.size.height as f32,
+        };
+        self.canvas
+            .set_draw_color(scene.document.color.into_sdl_color());
 
+        self.canvas
+            .fill_rect(document_rect)
+            .map_err(|error| PrismaError::render_error(error.to_string()))?;
+        self.canvas.set_blend_mode(BlendMode::Blend);
         for layer in render_queue.values() {
             for node in layer {
                 self.draw_node(*node, scene, resources);
             }
+        }
+        if self.canvas.present() {
+            Ok(())
+        } else {
+            Err(PrismaError::render_error("Failed to render."))
         }
     }
 
@@ -128,31 +98,36 @@ impl Renderer {
     }
 
     fn draw_node(&mut self, id: NodeID, scene: &mut Scene, resources: &mut ResourceManager) {
-        let mut node = scene
-            .get_node(id)
-            .expect("Internal invariant violated: render layer contains an invalid node ID");
+        let mut storage = scene.storage();
+        let PrismaBox {
+            width: bbox_w,
+            height: bbox_h,
+            x: pos_x,
+            y: pos_y,
+        } = storage.get_node_bounding_box(id);
 
-        let Position { x: pos_x, y: pos_y } = node.get_scene_position();
-        let node_visual = node.get_visual().clone();
-        let Size { width, height } = node_visual.get_bounding_box();
-        let width = width as i32;
-        let height = height as i32;
+        let Size {
+            width: border_w,
+            height: border_h,
+        } = storage.get_node_border_size(id);
+
+        let node_visual = storage.visual.get_unchecked(id);
         let scale_x = node_visual.get_transform().get_scale_x();
         let scale_y = node_visual.get_transform().get_scale_y();
         let border_radius = node_visual.get_border().get_radius();
 
-        let radius_x = if border_radius as f32 * scale_x > width as f32 / 2.0
-            || border_radius as f32 * scale_y > height as f32 / 2.0
+        let radius_x = if border_radius as f32 * scale_x > border_w as f32 / 2.0
+            || border_radius as f32 * scale_y > border_h as f32 / 2.0
         {
-            (width / 2).min(height / 2)
+            (border_w / 2).min(border_h / 2) as i32
         } else {
             (border_radius as f32 * scale_x).round() as i32
         };
 
-        let radius_y = if border_radius as f32 * scale_x > width as f32 / 2.0
-            || border_radius as f32 * scale_y > height as f32 / 2.0
+        let radius_y = if border_radius as f32 * scale_x > border_w as f32 / 2.0
+            || border_radius as f32 * scale_y > border_h as f32 / 2.0
         {
-            (width / 2).min(height / 2)
+            (border_w / 2).min(border_h / 2) as i32
         } else {
             (border_radius as f32 * scale_y).round() as i32
         };
@@ -160,7 +135,7 @@ impl Renderer {
         let bg_color = node_visual.get_background().get_color();
         self.canvas.set_draw_color(bg_color.into_sdl_color());
 
-        for x in (pos_x)..=(pos_x + width as i32) {
+        for x in (pos_x)..=(pos_x + bbox_w as i32) {
             let mut start = Point::new(x, 0);
             let mut end = Point::new(x, 0);
 
@@ -172,17 +147,17 @@ impl Renderer {
                 };
                 let bottom_center = Position {
                     x: pos_x + radius_x,
-                    y: pos_y - radius_y + height,
+                    y: pos_y - radius_y + bbox_h as i32,
                 };
                 start.y = -elipse_top_arc(x, radius_x, radius_y, top_center) + pos_y + radius_y;
 
                 end.y = elipse_top_arc(x, radius_x, radius_y, bottom_center) + pos_y - radius_y
-                    + height;
+                    + bbox_h as i32;
             }
             // Esquinas derechas
-            else if x as i32 >= pos_x + width as i32 - radius_x as i32 {
+            else if x as i32 >= pos_x + bbox_w as i32 - radius_x as i32 {
                 let center = Position {
-                    x: pos_x + width as i32 - radius_x as i32,
+                    x: pos_x + bbox_w as i32 - radius_x as i32,
                     y: pos_y + radius_y as i32,
                 };
 
@@ -190,13 +165,13 @@ impl Renderer {
                     -elipse_top_arc(x, radius_x, radius_y, center) + pos_y as i32 + radius_y as i32;
 
                 end.y =
-                    elipse_top_arc(x, radius_x, radius_y, center) + pos_y as i32 + height as i32
+                    elipse_top_arc(x, radius_x, radius_y, center) + pos_y as i32 + bbox_h as i32
                         - radius_y as i32;
             }
             // Parte recta
             else {
                 start.y = pos_y;
-                end.y = pos_y + height;
+                end.y = pos_y + bbox_h as i32;
             }
 
             self.canvas
@@ -204,15 +179,20 @@ impl Renderer {
                 .expect("Failed to draw line");
         }
 
-        self.render_node_text(scene, id, resources).unwrap();
+        self.draw_node_text(scene, id, resources).unwrap();
     }
 
-    fn render_node_text(
+    fn draw_node_text(
         &self,
         scene: &mut Scene,
         id: NodeID,
         resources: &mut ResourceManager,
     ) -> Result<(), PrismaError> {
+        let Size {
+            width: content_w,
+            height: content_h,
+        } = scene.storage().get_node_content_size(id);
+
         let StorageHandler { mut visual, .. } = scene.storage();
         let node_visual = visual.get_unchecked_mut(id);
         let node_text = node_visual.get_text();
@@ -225,20 +205,38 @@ impl Renderer {
             && let texture_id = cached_texture.id()
             && texture_id != TextureID::none()
         {
+            let scale_x = node_visual.get_transform().get_scale_x();
+            let scale_y = node_visual.get_transform().get_scale_y();
+
             let texture = resources.get_resource(texture_id, TextureOptions {})?;
-            let width = texture.width;
-            let height = texture.height;
 
-            let node_position = scene.get_node(id)?.get_scene_position();
+            let texture_w = texture.width as f32;
+            let texture_h = texture.height as f32;
 
+            let available_w = content_w as f32;
+            let available_h = content_h as f32;
+
+            let scale = (available_w / texture_w).min(available_h / texture_h);
+
+            let texture_w = texture_w.min(texture_w * scale) * scale_x;
+            let texture_h = texture_h.min(texture_h * scale) * scale_y;
+
+            let content_box = scene.storage().get_node_content_box(id);
             let rect = &SDL_FRect {
-                x: node_position.x as f32,
-                y: node_position.y as f32,
-                w: width as f32,
-                h: height as f32,
+                x: match node_text.get_align() {
+                    TextAlign::Start => content_box.x as f32,
+                    TextAlign::Center => {
+                        content_box.x as f32 + content_box.width as f32 / 2.0
+                            - texture_w as f32 / 2.0
+                    }
+                    TextAlign::End => content_box.x as f32 + content_box.width as f32 - texture_w,
+                },
+                y: content_box.y as f32,
+                w: texture_w,
+                h: texture_h,
             };
-            let raw = texture.raw();
 
+            let raw = texture.raw();
             unsafe {
                 let result = SDL_RenderTexture(self.canvas.raw(), raw, null(), rect);
                 if !result {
@@ -259,20 +257,22 @@ impl Renderer {
         resources: &mut ResourceManager,
     ) -> Result<PrismaTexture, PrismaError> {
         let node_text = visual.get_text();
+        let node_transform = visual.get_transform();
 
         if node_text.get_font_family() == FontID::none() {
             return Err(PrismaError::render_error(
                 "Cannot create a text texture without a font.",
             ));
         }
+        let scale_x = node_transform.get_scale_x();
+        let scale_y = node_transform.get_scale_y();
+        let font_scale = (scale_x + scale_y) / 2.0;
+        let font_size = (node_text.get_font_size() as f32 * font_scale)
+            .round()
+            .abs() as u16;
         unsafe {
             let font: *mut TTF_Font = resources
-                .get_resource(
-                    node_text.get_font_family(),
-                    FontOptions {
-                        size: node_text.get_font_size(),
-                    },
-                )?
+                .get_resource(node_text.get_font_family(), FontOptions { size: font_size })?
                 .raw();
 
             let text = CString::new(node_text.get_content()).map_err(|e| {

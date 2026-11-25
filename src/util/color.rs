@@ -11,9 +11,12 @@ pub struct Color {
 }
 impl Color {
     pub const RED: Self = Self::rgb(255, 0, 0);
+    pub const DARK_RED: Self = Self::rgb(120, 0, 0);
     pub const GREEN: Self = Self::rgb(0, 255, 0);
+    pub const DARK_GREEN: Self = Self::rgb(0, 120, 0);
     pub const LIME: Self = Self::rgb(140, 200, 0);
     pub const BLUE: Self = Self::rgb(0, 0, 255);
+    pub const DARK_BLUE: Self = Self::rgb(0, 0, 120);
     pub const WHITE: Self = Self::rgb(255, 255, 255);
     pub const BLACK: Self = Self::rgb(0, 0, 0);
     pub const YELLOW: Self = Self::rgb(225, 255, 0);
